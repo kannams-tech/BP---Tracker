@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#123b50">
+<title>My BP Tracker</title>
+<style>
+:root{--ink:#183342;--muted:#607784;--bg:#f3f7f8;--card:#fff;--line:#dce6e9;--teal:#147d83;--red:#b42318;--amber:#a15c00}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:#123b50;color:white;padding:22px 18px 18px}header h1{margin:0;font-size:24px}header p{margin:5px 0 0;color:#d5e5e9;font-size:14px}
+main{max-width:850px;margin:auto;padding:14px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:15px;margin-bottom:12px;box-shadow:0 2px 8px #1833420a}
+.metric{font-size:28px;font-weight:750}.muted,small{color:var(--muted)}h2{font-size:18px;margin:0 0 12px}label{display:block;font-size:13px;font-weight:650;color:var(--muted);margin:10px 0 5px}
+input,textarea,select{width:100%;padding:12px;border:1px solid #bdcdd2;border-radius:9px;font:inherit;background:white;color:var(--ink)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}button{border:0;border-radius:9px;padding:12px 14px;font:650 15px system-ui;cursor:pointer;background:var(--teal);color:white}
+button.secondary{background:#e8f0f2;color:var(--ink)}button.danger{background:#fff0ee;color:var(--red)}button:focus,input:focus,textarea:focus{outline:2px solid #5ab2b5;outline-offset:1px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.actions button{flex:1}
+.entry{border-top:1px solid var(--line);padding:12px 0}.entry:first-child{border-top:0}.bp{font-size:22px;font-weight:750}.tag{display:inline-block;border-radius:99px;padding:4px 9px;font-size:12px;font-weight:700;background:#e8f0f2}
+.tag.high{background:#ffebe8;color:#a52217}.tag.warn{background:#fff3d8;color:#865000}.tag.ok{background:#e4f5ed;color:#176b45}
+canvas{width:100%;height:220px;display:block}.notice{font-size:13px;line-height:1.5;background:#fff8e8;border:1px solid #f0d9a7;border-radius:10px;padding:11px}
+nav{display:flex;gap:8px;overflow:auto;margin-bottom:12px}nav button{white-space:nowrap;padding:9px 12px}nav button.active{background:#123b50}
+.hidden{display:none!important}.foot{font-size:12px;color:var(--muted);text-align:center;padding:10px}
+@media(min-width:650px){.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}}
+@media print{body{background:white}header{background:white;color:#123b50;padding:0 0 12px}header p{color:#456}main{padding:0}.no-print,nav,.actions button,.delete{display:none!important}.card{box-shadow:none;break-inside:avoid}.entry{break-inside:avoid}}
+</style>
+
+<link rel="manifest" href="./manifest.webmanifest">
+<meta name="theme-color" content="#123b50">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<script>
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch(console.error));
+}
+</script>
+
+</head>
+<body>
+<header><h1>♥ My BP Tracker</h1><p>Your personal blood pressure log</p></header>
+<main>
+<nav class="no-print">
+<button class="active" data-tab="dashboard">Dashboard</button>
+<button class="secondary" data-tab="history">History</button>
+<button class="secondary" data-tab="settings">Reminders & backup</button>
+</nav>
+<section id="dashboard">
+<div class="grid">
+ <div class="card"><small>Average systolic</small><div class="metric" id="avgSys">—</div><small>mmHg · all saved readings</small></div>
+ <div class="card"><small>Average diastolic</small><div class="metric" id="avgDia">—</div><small>mmHg · all saved readings</small></div>
+</div>
+<div class="card">
+<h2>Record a reading</h2>
+<div class="formgrid">
+<div class="row">
+<div><label for="sys">Systolic (top)</label><input id="sys" type="number" min="50" max="300" placeholder="e.g. 128"></div>
+<div><label for="dia">Diastolic (bottom)</label><input id="dia" type="number" min="30" max="200" placeholder="e.g. 82"></div>
+</div>
+<div class="row">
+<div><label for="pulse">Pulse (BPM)</label><input id="pulse" type="number" min="20" max="250" placeholder="e.g. 72"></div>
+<div><label for="when">Date and time</label><input id="when" type="datetime-local"></div>
+</div>
+</div>
+<label for="note">Notes (optional)</label><textarea id="note" rows="2" placeholder="Before breakfast, after medication, etc."></textarea>
+<div class="actions"><button id="save">Save reading</button><button id="cancelEdit" class="secondary hidden" type="button">Cancel edit</button></div>
+<p id="formError" role="alert" style="color:#b42318"></p>
+</div>
+<div class="card"><h2>Blood pressure trend</h2><canvas id="chart" width="760" height="240" aria-label="Blood pressure trend chart"></canvas><small>Most recent 14 readings · systolic and diastolic</small></div>
+<div class="card"><h2>Latest reading</h2><div id="latest" class="muted">No readings yet. Add your first reading above.</div></div>
+<div class="notice"><b>Important:</b> A reading above 180 systolic and/or 120 diastolic should be repeated after at least one minute. If it remains that high, seek immediate medical advice. Call 911 if accompanied by chest pain, shortness of breath, weakness, vision changes or difficulty speaking. This tracker is not a diagnostic tool.</div>
+</section>
+<section id="history" class="hidden">
+<div class="card"><h2>Reading history</h2><div class="actions no-print"><button id="pdf" class="secondary">Print / save PDF report</button><button id="csv" class="secondary">Export CSV</button></div><div id="historyList" class="muted">No readings saved yet.</div></div>
+</section>
+<section id="settings" class="hidden">
+<div class="card">
+<h2>Daily reminders</h2><p class="muted">Set morning and evening reminder times. Notifications require permission and may depend on your browser and device settings.</p>
+<label><input id="remOn" type="checkbox" style="width:auto"> Enable reminder checks while this app is open</label>
+<div class="row"><div><label for="morning">Morning time</label><input id="morning" type="time" value="08:00"></div><div><label for="evening">Evening time</label><input id="evening" type="time" value="20:00"></div></div>
+<div class="actions"><button id="saveRem">Save reminder settings</button><button id="notify" class="secondary">Enable notifications</button></div>
+<p id="remStatus" class="muted"></p>
+</div>
+<div class="card">
+<h2>Backup and restore</h2><p class="muted">Your readings are stored in this browser on this device. Export a backup regularly, especially before changing phones or clearing browser data.</p>
+<div class="actions"><button id="backup">Download backup</button><button id="restoreBtn" class="secondary">Restore backup</button><input id="restoreFile" type="file" accept="application/json" class="hidden"></div>
+</div>
+<div class="card"><h2>Privacy</h2><p class="muted">This version stores readings locally in your browser. It does not send them to a server or automatically sync across devices. Anyone with access to this browser profile may be able to view the data.</p></div>
+</section>
+<div class="foot">For tracking and discussion with your healthcare professional. Not a substitute for medical care.</div>
+</main>
+<script>
+const KEY='myBPTracker.v1', SETTINGS='myBPTracker.settings.v1';
+let readings=JSON.parse(localStorage.getItem(KEY)||'[]');
+let editingId=null;
+let settings=JSON.parse(localStorage.getItem(SETTINGS)||'{"enabled":false,"morning":"08:00","evening":"20:00","last":{}}');
+const $=id=>document.getElementById(id);
+const saveData=()=>localStorage.setItem(KEY,JSON.stringify(readings));
+const fmt=d=>new Date(d).toLocaleString([], {year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+function category(s,d){if(s>=180||d>=120)return ['Very high','high'];if(s>=140||d>=90)return ['High · Stage 2','high'];if(s>=130||d>=80)return ['High · Stage 1','warn'];if(s>=120&&d<80)return ['Elevated','warn'];return ['Normal range','ok'];}
+function render(){
+ const n=readings.length;
+ $('avgSys').textContent=n?Math.round(readings.reduce((a,x)=>a+x.sys,0)/n):'—';
+ $('avgDia').textContent=n?Math.round(readings.reduce((a,x)=>a+x.dia,0)/n):'—';
+ const sorted=[...readings].sort((a,b)=>new Date(b.when)-new Date(a.when));
+ if(sorted.length){let x=sorted[0],c=category(x.sys,x.dia);$('latest').innerHTML=`<div class="bp">${x.sys}/${x.dia} mmHg</div><span class="tag ${c[1]}">${c[0]}</span><p>${fmt(x.when)} · Pulse ${x.pulse||'—'} BPM</p><p>${escapeHtml(x.note||'')}</p>`;}else $('latest').textContent='No readings yet. Add your first reading above.';
+ $('historyList').innerHTML=sorted.length?sorted.map(x=>{let c=category(x.sys,x.dia);return `<div class="entry"><div class="row"><div><div class="bp">${x.sys}/${x.dia} <small>mmHg</small></div><small>${fmt(x.when)} · Pulse ${x.pulse||'—'} BPM</small></div><div style="text-align:right"><span class="tag ${c[1]}">${c[0]}</span><br><button class="secondary edit no-print" style="margin-top:8px;padding:6px 10px" data-edit="${x.id}">Edit</button> <button class="danger delete no-print" style="margin-top:8px;padding:6px 10px" data-del="${x.id}">Delete</button></div></div>${x.note?`<p>${escapeHtml(x.note)}</p>`:''}</div>`}).join(''):'No readings saved yet.';
+ drawChart(sorted.slice(0,14).reverse());
+}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function drawChart(data){
+ const c=$('chart'),ctx=c.getContext('2d'),w=c.width,h=c.height;ctx.clearRect(0,0,w,h);
+ if(!data.length){ctx.fillStyle='#607784';ctx.font='18px sans-serif';ctx.fillText('Your chart will appear after you save readings.',20,110);return;}
+ const vals=data.flatMap(x=>[x.sys,x.dia]),min=Math.max(0,Math.floor((Math.min(...vals)-10)/10)*10),max=Math.ceil((Math.max(...vals)+10)/10)*10;
+ const px=i=>45+i*(w-75)/Math.max(1,data.length-1),py=v=>h-28-(v-min)*(h-55)/(max-min||1);
+ ctx.strokeStyle='#dce6e9';ctx.fillStyle='#607784';ctx.font='12px sans-serif';
+ for(let v=min;v<=max;v+=20){ctx.beginPath();ctx.moveTo(40,py(v));ctx.lineTo(w-15,py(v));ctx.stroke();ctx.fillText(v,5,py(v)+4);}
+ [[x=>x.sys,'#147d83'],[x=>x.dia,'#b36b18']].forEach(([get,color])=>{ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();data.forEach((x,i)=>i?ctx.lineTo(px(i),py(get(x))):ctx.moveTo(px(i),py(get(x))));ctx.stroke();ctx.fillStyle=color;data.forEach((x,i)=>{ctx.beginPath();ctx.arc(px(i),py(get(x)),4,0,Math.PI*2);ctx.fill();});});
+ ctx.fillStyle='#147d83';ctx.fillText('Systolic',w-150,18);ctx.fillStyle='#b36b18';ctx.fillText('Diastolic',w-75,18);
+}
+function resetForm(){editingId=null;$('sys').value='';$('dia').value='';$('pulse').value='';$('note').value='';$('when').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);$('save').textContent='Save reading';$('cancelEdit').classList.add('hidden');}
+$('save').onclick=()=>{let s=Number($('sys').value),d=Number($('dia').value),p=$('pulse').value?Number($('pulse').value):null,when=$('when').value;
+ if(!Number.isInteger(s)||!Number.isInteger(d)||s<50||s>300||d<30||d>200||s<=d){$('formError').textContent='Enter valid numbers; systolic must be greater than diastolic.';return;}
+ if(p!==null&&(!Number.isInteger(p)||p<20||p>250)){$('formError').textContent='Enter a valid pulse between 20 and 250.';return;}
+ if(!when){$('formError').textContent='Please select the date and time.';return;}
+ const wasEditing=editingId!==null;const updated={id:editingId??Date.now(),sys:s,dia:d,pulse:p,when:new Date(when).toISOString(),note:$('note').value.trim()};
+ if(wasEditing){readings=readings.map(x=>x.id===editingId?updated:x);}else{readings.push(updated);}
+ saveData();resetForm();$('formError').textContent=wasEditing?'Reading updated.':'Reading saved.';render();};
+$('historyList').onclick=e=>{
+ let editId=e.target.dataset.edit;
+ if(editId){let x=readings.find(r=>String(r.id)===editId);if(!x)return;editingId=x.id;$('sys').value=x.sys;$('dia').value=x.dia;$('pulse').value=x.pulse??'';$('when').value=new Date(new Date(x.when).getTime()-new Date(x.when).getTimezoneOffset()*60000).toISOString().slice(0,16);$('note').value=x.note||'';$('save').textContent='Update reading';$('cancelEdit').classList.remove('hidden');$('formError').textContent='Editing saved reading. Make changes and select Update reading.';document.querySelector('[data-tab="dashboard"]').click();$('sys').focus();return;}
+ let id=e.target.dataset.del;if(id&&confirm('Delete this reading?')){if(String(editingId)===id)resetForm();readings=readings.filter(x=>String(x.id)!==id);saveData();render();}
+};
+$('cancelEdit').onclick=()=>{resetForm();$('formError').textContent='Edit cancelled.';};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>{x.classList.toggle('active',x===b);x.classList.toggle('secondary',x!==b)});['dashboard','history','settings'].forEach(id=>$(id).classList.toggle('hidden',id!==b.dataset.tab));});
+$('pdf').onclick=()=>window.print();
+$('csv').onclick=()=>{let rows=[['Date/time','Systolic','Diastolic','Pulse','Notes'],...readings.map(x=>[fmt(x.when),x.sys,x.dia,x.pulse||'',x.note||''])];download(rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n'),'bp-readings.csv','text/csv');};
+function download(data,name,type){let a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
+$('backup').onclick=()=>download(JSON.stringify({version:1,readings,settings},null,2),'bp-tracker-backup.json','application/json');
+$('restoreBtn').onclick=()=>$('restoreFile').click();
+$('restoreFile').onchange=async e=>{try{let obj=JSON.parse(await e.target.files[0].text());if(!Array.isArray(obj.readings))throw Error();if(confirm('Replace the readings currently in this browser with the backup?')){readings=obj.readings;saveData();render();alert('Backup restored.');}}catch(err){alert('Could not read that backup file.');}e.target.value='';};
+function loadSettings(){$('remOn').checked=!!settings.enabled;$('morning').value=settings.morning;$('evening').value=settings.evening;}
+$('saveRem').onclick=()=>{settings={...settings,enabled:$('remOn').checked,morning:$('morning').value,evening:$('evening').value};localStorage.setItem(SETTINGS,JSON.stringify(settings));$('remStatus').textContent='Reminder preferences saved.';};
+$('notify').onclick=async()=>{if(!('Notification'in window)){$('remStatus').textContent='Notifications are not supported by this browser.';return;}let p=await Notification.requestPermission();$('remStatus').textContent=p==='granted'?'Notifications enabled. Keep the app/browser available for reminder checks.':'Notification permission was not granted.';};
+function checkReminders(){if(!settings.enabled||!('Notification'in window)||Notification.permission!=='granted')return;let now=new Date(),hh=String(now.getHours()).padStart(2,'0'),mm=String(now.getMinutes()).padStart(2,'0'),t=hh+':'+mm,day=now.toISOString().slice(0,10);if([settings.morning,settings.evening].includes(t)&&settings.last[t]!==day){new Notification('BP reminder',{body:'Time to take and record your blood pressure reading.'});settings.last[t]=day;localStorage.setItem(SETTINGS,JSON.stringify(settings));}}
+$('when').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+loadSettings();render();setInterval(checkReminders,60000);
+</script>
+</body></html>
