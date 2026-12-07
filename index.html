@@ -19,21 +19,11 @@ button.secondary{background:#e8f0f2;color:var(--ink)}button.danger{background:#f
 .entry{border-top:1px solid var(--line);padding:12px 0}.entry:first-child{border-top:0}.bp{font-size:22px;font-weight:750}.tag{display:inline-block;border-radius:99px;padding:4px 9px;font-size:12px;font-weight:700;background:#e8f0f2}
 .tag.high{background:#ffebe8;color:#a52217}.tag.warn{background:#fff3d8;color:#865000}.tag.ok{background:#e4f5ed;color:#176b45}
 canvas{width:100%;height:220px;display:block}.notice{font-size:13px;line-height:1.5;background:#fff8e8;border:1px solid #f0d9a7;border-radius:10px;padding:11px}
-nav{display:flex;gap:8px;overflow:auto;margin-bottom:12px}nav button{white-space:nowrap;padding:9px 12px}nav button.active{background:#123b50}
+nav{display:flex;gap:8px;overflow:auto;margin-bottom:12px}.personbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end}.personbar button{white-space:nowrap}.personbar .wide{grid-column:1/-1}nav button{white-space:nowrap;padding:9px 12px}nav button.active{background:#123b50}
 .hidden{display:none!important}.foot{font-size:12px;color:var(--muted);text-align:center;padding:10px}
 @media(min-width:650px){.formgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}}
 @media print{body{background:white}header{background:white;color:#123b50;padding:0 0 12px}header p{color:#456}main{padding:0}.no-print,nav,.actions button,.delete{display:none!important}.card{box-shadow:none;break-inside:avoid}.entry{break-inside:avoid}}
 </style>
-
-<link rel="manifest" href="./manifest.webmanifest">
-<meta name="theme-color" content="#123b50">
-<link rel="apple-touch-icon" href="./icon-192.png">
-<script>
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch(console.error));
-}
-</script>
-
 </head>
 <body>
 <header><h1>♥ My BP Tracker</h1><p>Your personal blood pressure log</p></header>
@@ -44,6 +34,15 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 <button class="secondary" data-tab="settings">Reminders & backup</button>
 </nav>
 <section id="dashboard">
+<div class="card no-print">
+<h2>Family member</h2>
+<div class="personbar">
+ <div><label for="personSelect">Record / view readings for</label><select id="personSelect"></select></div>
+ <div><label for="newPerson">Add a person</label><input id="newPerson" maxlength="40" placeholder="Name"></div>
+ <button id="addPerson" class="wide">Add family member</button>
+ <button id="renamePerson" class="secondary">Rename selected</button><button id="removePerson" class="danger">Remove selected</button>
+</div><small>Each person's readings and averages are kept separate on this device.</small>
+</div>
 <div class="grid">
  <div class="card"><small>Average systolic</small><div class="metric" id="avgSys">—</div><small>mmHg · all saved readings</small></div>
  <div class="card"><small>Average diastolic</small><div class="metric" id="avgDia">—</div><small>mmHg · all saved readings</small></div>
@@ -88,19 +87,32 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 <div class="foot">For tracking and discussion with your healthcare professional. Not a substitute for medical care.</div>
 </main>
 <script>
-const KEY='myBPTracker.v1', SETTINGS='myBPTracker.settings.v1';
+const KEY='myBPTracker.v1', SETTINGS='myBPTracker.settings.v1', PEOPLE='myBPTracker.people.v1';
 let readings=JSON.parse(localStorage.getItem(KEY)||'[]');
+let people=JSON.parse(localStorage.getItem(PEOPLE)||'[{"id":"me","name":"Me"}]');
+if(!Array.isArray(people)||!people.length) people=[{id:'me',name:'Me'}];
+let activePerson=people[0].id;
+// Preserve readings saved by earlier versions by assigning them to the default profile.
+let migrated=false;readings=readings.map(r=>{if(!r.personId){migrated=true;return {...r,personId:'me'};}return r;});
+if(migrated)localStorage.setItem(KEY,JSON.stringify(readings));
 let editingId=null;
 let settings=JSON.parse(localStorage.getItem(SETTINGS)||'{"enabled":false,"morning":"08:00","evening":"20:00","last":{}}');
 const $=id=>document.getElementById(id);
 const saveData=()=>localStorage.setItem(KEY,JSON.stringify(readings));
+const savePeople=()=>localStorage.setItem(PEOPLE,JSON.stringify(people));
+const personName=id=>people.find(p=>p.id===id)?.name||'Unknown person';
+const currentReadings=()=>readings.filter(r=>r.personId===activePerson);
 const fmt=d=>new Date(d).toLocaleString([], {year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
 function category(s,d){if(s>=180||d>=120)return ['Very high','high'];if(s>=140||d>=90)return ['High · Stage 2','high'];if(s>=130||d>=80)return ['High · Stage 1','warn'];if(s>=120&&d<80)return ['Elevated','warn'];return ['Normal range','ok'];}
 function render(){
- const n=readings.length;
- $('avgSys').textContent=n?Math.round(readings.reduce((a,x)=>a+x.sys,0)/n):'—';
- $('avgDia').textContent=n?Math.round(readings.reduce((a,x)=>a+x.dia,0)/n):'—';
- const sorted=[...readings].sort((a,b)=>new Date(b.when)-new Date(a.when));
+ const own=currentReadings();const n=own.length;
+ $('personSelect').innerHTML=people.map(p=>`<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');$('personSelect').value=activePerson;
+ $('renamePerson').disabled=people.length===0;$('removePerson').disabled=people.length<=1;
+ $('avgSys').nextElementSibling.textContent='mmHg · '+personName(activePerson);
+ $('avgDia').nextElementSibling.textContent='mmHg · '+personName(activePerson);
+ $('avgSys').textContent=n?Math.round(own.reduce((a,x)=>a+x.sys,0)/n):'—';
+ $('avgDia').textContent=n?Math.round(own.reduce((a,x)=>a+x.dia,0)/n):'—';
+ const sorted=[...own].sort((a,b)=>new Date(b.when)-new Date(a.when));
  if(sorted.length){let x=sorted[0],c=category(x.sys,x.dia);$('latest').innerHTML=`<div class="bp">${x.sys}/${x.dia} mmHg</div><span class="tag ${c[1]}">${c[0]}</span><p>${fmt(x.when)} · Pulse ${x.pulse||'—'} BPM</p><p>${escapeHtml(x.note||'')}</p>`;}else $('latest').textContent='No readings yet. Add your first reading above.';
  $('historyList').innerHTML=sorted.length?sorted.map(x=>{let c=category(x.sys,x.dia);return `<div class="entry"><div class="row"><div><div class="bp">${x.sys}/${x.dia} <small>mmHg</small></div><small>${fmt(x.when)} · Pulse ${x.pulse||'—'} BPM</small></div><div style="text-align:right"><span class="tag ${c[1]}">${c[0]}</span><br><button class="secondary edit no-print" style="margin-top:8px;padding:6px 10px" data-edit="${x.id}">Edit</button> <button class="danger delete no-print" style="margin-top:8px;padding:6px 10px" data-del="${x.id}">Delete</button></div></div>${x.note?`<p>${escapeHtml(x.note)}</p>`:''}</div>`}).join(''):'No readings saved yet.';
  drawChart(sorted.slice(0,14).reverse());
@@ -121,22 +133,26 @@ $('save').onclick=()=>{let s=Number($('sys').value),d=Number($('dia').value),p=$
  if(!Number.isInteger(s)||!Number.isInteger(d)||s<50||s>300||d<30||d>200||s<=d){$('formError').textContent='Enter valid numbers; systolic must be greater than diastolic.';return;}
  if(p!==null&&(!Number.isInteger(p)||p<20||p>250)){$('formError').textContent='Enter a valid pulse between 20 and 250.';return;}
  if(!when){$('formError').textContent='Please select the date and time.';return;}
- const wasEditing=editingId!==null;const updated={id:editingId??Date.now(),sys:s,dia:d,pulse:p,when:new Date(when).toISOString(),note:$('note').value.trim()};
+ const wasEditing=editingId!==null;const updated={id:editingId??Date.now(),personId:activePerson,sys:s,dia:d,pulse:p,when:new Date(when).toISOString(),note:$('note').value.trim()};
  if(wasEditing){readings=readings.map(x=>x.id===editingId?updated:x);}else{readings.push(updated);}
  saveData();resetForm();$('formError').textContent=wasEditing?'Reading updated.':'Reading saved.';render();};
 $('historyList').onclick=e=>{
  let editId=e.target.dataset.edit;
- if(editId){let x=readings.find(r=>String(r.id)===editId);if(!x)return;editingId=x.id;$('sys').value=x.sys;$('dia').value=x.dia;$('pulse').value=x.pulse??'';$('when').value=new Date(new Date(x.when).getTime()-new Date(x.when).getTimezoneOffset()*60000).toISOString().slice(0,16);$('note').value=x.note||'';$('save').textContent='Update reading';$('cancelEdit').classList.remove('hidden');$('formError').textContent='Editing saved reading. Make changes and select Update reading.';document.querySelector('[data-tab="dashboard"]').click();$('sys').focus();return;}
+ if(editId){let x=readings.find(r=>String(r.id)===editId&&r.personId===activePerson);if(!x)return;editingId=x.id;$('sys').value=x.sys;$('dia').value=x.dia;$('pulse').value=x.pulse??'';$('when').value=new Date(new Date(x.when).getTime()-new Date(x.when).getTimezoneOffset()*60000).toISOString().slice(0,16);$('note').value=x.note||'';$('save').textContent='Update reading';$('cancelEdit').classList.remove('hidden');$('formError').textContent='Editing saved reading. Make changes and select Update reading.';document.querySelector('[data-tab="dashboard"]').click();$('sys').focus();return;}
  let id=e.target.dataset.del;if(id&&confirm('Delete this reading?')){if(String(editingId)===id)resetForm();readings=readings.filter(x=>String(x.id)!==id);saveData();render();}
 };
 $('cancelEdit').onclick=()=>{resetForm();$('formError').textContent='Edit cancelled.';};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button').forEach(x=>{x.classList.toggle('active',x===b);x.classList.toggle('secondary',x!==b)});['dashboard','history','settings'].forEach(id=>$(id).classList.toggle('hidden',id!==b.dataset.tab));});
 $('pdf').onclick=()=>window.print();
-$('csv').onclick=()=>{let rows=[['Date/time','Systolic','Diastolic','Pulse','Notes'],...readings.map(x=>[fmt(x.when),x.sys,x.dia,x.pulse||'',x.note||''])];download(rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n'),'bp-readings.csv','text/csv');};
+$('csv').onclick=()=>{let rows=[['Person','Date/time','Systolic','Diastolic','Pulse','Notes'],...currentReadings().map(x=>[personName(activePerson),fmt(x.when),x.sys,x.dia,x.pulse||'',x.note||''])];download(rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n'),'bp-readings-'+personName(activePerson).replace(/[^a-z0-9_-]+/gi,'_')+'.csv','text/csv');};
 function download(data,name,type){let a=document.createElement('a'),url=URL.createObjectURL(new Blob([data],{type}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
-$('backup').onclick=()=>download(JSON.stringify({version:1,readings,settings},null,2),'bp-tracker-backup.json','application/json');
+$('backup').onclick=()=>download(JSON.stringify({version:2,readings,people,settings},null,2),'bp-tracker-backup.json','application/json');
 $('restoreBtn').onclick=()=>$('restoreFile').click();
-$('restoreFile').onchange=async e=>{try{let obj=JSON.parse(await e.target.files[0].text());if(!Array.isArray(obj.readings))throw Error();if(confirm('Replace the readings currently in this browser with the backup?')){readings=obj.readings;saveData();render();alert('Backup restored.');}}catch(err){alert('Could not read that backup file.');}e.target.value='';};
+$('restoreFile').onchange=async e=>{try{let obj=JSON.parse(await e.target.files[0].text());if(!Array.isArray(obj.readings))throw Error();if(confirm('Replace the readings currently in this browser with the backup?')){readings=obj.readings;people=Array.isArray(obj.people)&&obj.people.length?obj.people:[{id:'me',name:'Me'}];readings=readings.map(r=>({...r,personId:r.personId||'me'}));activePerson=people[0].id;saveData();savePeople();render();alert('Backup restored.');}}catch(err){alert('Could not read that backup file.');}e.target.value='';};
+$('personSelect').onchange=()=>{activePerson=$('personSelect').value;resetForm();$('formError').textContent='';render();};
+$('addPerson').onclick=()=>{let name=$('newPerson').value.trim();if(!name){alert('Enter a family member name.');return;}if(people.some(p=>p.name.toLowerCase()===name.toLowerCase())){alert('That name already exists.');return;}let id='p_'+Date.now();people.push({id,name});activePerson=id;$('newPerson').value='';savePeople();resetForm();render();};
+$('renamePerson').onclick=()=>{let p=people.find(x=>x.id===activePerson);if(!p)return;let name=prompt('Enter a new name for '+p.name,p.name);if(name===null)return;name=name.trim();if(!name)return;if(people.some(x=>x.id!==p.id&&x.name.toLowerCase()===name.toLowerCase())){alert('That name already exists.');return;}p.name=name;savePeople();render();};
+$('removePerson').onclick=()=>{if(people.length<=1)return;let p=people.find(x=>x.id===activePerson);if(!p)return;let count=currentReadings().length;if(!confirm('Remove '+p.name+' and permanently delete '+count+' associated reading(s)? This cannot be undone.'))return;readings=readings.filter(x=>x.personId!==activePerson);people=people.filter(x=>x.id!==activePerson);activePerson=people[0].id;saveData();savePeople();resetForm();render();};
 function loadSettings(){$('remOn').checked=!!settings.enabled;$('morning').value=settings.morning;$('evening').value=settings.evening;}
 $('saveRem').onclick=()=>{settings={...settings,enabled:$('remOn').checked,morning:$('morning').value,evening:$('evening').value};localStorage.setItem(SETTINGS,JSON.stringify(settings));$('remStatus').textContent='Reminder preferences saved.';};
 $('notify').onclick=async()=>{if(!('Notification'in window)){$('remStatus').textContent='Notifications are not supported by this browser.';return;}let p=await Notification.requestPermission();$('remStatus').textContent=p==='granted'?'Notifications enabled. Keep the app/browser available for reminder checks.':'Notification permission was not granted.';};

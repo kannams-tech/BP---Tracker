@@ -18,3 +18,5 @@ After hosting all files together at an HTTPS URL:
 4. Confirm. The app should appear in the app drawer/home screen.
 
 Do not open index.html directly from Downloads for installation; use the hosted HTTPS URL.
+
+Updated: this version supports separate family-member profiles. Replace the repository index.html with the updated one, or upload all files from this package. Existing readings in the same browser are migrated to the Me profile.
